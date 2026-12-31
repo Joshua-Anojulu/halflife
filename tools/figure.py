@@ -82,7 +82,8 @@ def depth_figure(payload) -> Path | None:
                color=BASE, fontsize=11.5, fontweight="semibold", ha="left", va="center")
     right.text(max(gammas) + 0.1, nearest["gamma_fitted"], "truth stops\nat one step",
                color=COUPLED, fontsize=11.5, fontweight="semibold", ha="left", va="center")
-    right.text(0.30, 0.40, "if the fit were exact", transform=right.transAxes,
+    # Above the identity line and left of both curves, which is the empty corner.
+    right.text(0.06 * max(gammas), 0.80 * max(gammas), "if the fit were exact",
                color=MUTED, fontsize=11, ha="left", va="center")
     right.set_xticks(gammas)
     right.set_xlim(-0.08, max(gammas) + 0.72)
