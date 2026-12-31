@@ -6,7 +6,7 @@ The test was built so that it could come back negative, and twice it did. For pr
 
 ![Two charts. Left: the coupling strength the model reports, against the strength that was really in the simulated data. It reports 0.03 when the data holds none, then 0.20, 0.54 and 0.82 as the true strength goes 0.4, 0.8, 1.2, every point below the dashed line that marks an exact fit. Right: mean absolute error on students the model never saw. The two lines start together at 0.157 and 0.156 where there is no coupling; from there the line for the model that uses the prerequisite map falls to 0.110 while the line for the model that treats items as independent only reaches 0.143.](docs/recovery.png)
 
-The estimate errs in the safe direction: it does not invent an effect that is absent, and it understates one that is there. Being able to show that first thing is the point of the whole study.
+Left: the fit does not invent an effect that is absent, and it understates one that is there. Right: where the effect is real the map takes about a quarter off the error, and where it is not the two models are the same. Showing that second thing is the point of the whole study.
 
 Everything here is simulated. No real student has used it. The whole study reruns from one command, and there is a page that draws the course and colours it by predicted recall:
 
@@ -30,7 +30,7 @@ h_eff(i) = h(i) * product over prerequisites j of p(j) ** gamma
 
 `gamma = 0` gives back the base model exactly, so the extension is nested inside the thing it is compared against. The comparison is then honest by construction, and a gamma near zero is a real null result rather than a failure.
 
-The product runs over a concept's **own** prerequisites, and `p(j)` is the prerequisite's own recall, not its coupled one. So the effect reaches one step down the graph and no further. On the page, neglecting partial derivatives for three weeks drags its seven direct dependents from 0.86 predicted recall to 0.42, and leaves the 22 concepts below them exactly where they were. Section 3 measures what that one-step limit costs.
+The product runs over a concept's **own** prerequisites, and `p(j)` is the prerequisite's own recall, not its coupled one. So the effect reaches one step down the graph and no further. On the page, neglecting partial derivatives for three weeks drags its seven direct dependents from about 0.86 predicted recall to about 0.42, and leaves the 22 concepts below them exactly where they were. Section 3 measures what that one-step limit costs.
 
 ## What the study asks
 
