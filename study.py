@@ -19,6 +19,8 @@ a sweep over the true coupling strength, including zero:
 4. The 30-day schedule comparison, against SM-2, Leitner and fixed intervals,
    which is the number a student actually cares about.
 
+5. The published half-life term, on and off, which is why alpha defaults to 0.
+
 Run: python study.py [--students N] [--trials N] [--quick]
 """
 from __future__ import annotations
@@ -151,6 +153,34 @@ def scarcity(gamma_true: float, budgets=(8, 15, 25), students: int = 6, seed0: i
     return rows
 
 
+def half_life_term(students: int = 40, seed: int = 5, gammas=GAMMAS) -> list[dict]:
+    """Fit with the published half-life term on and off, at the same data.
+
+    Settles and Meeder fit on session recall, a proportion over several items,
+    so the half-life a session implies is a real quantity. A single review is
+    binary, so the implied half-life is unbounded for a correct answer and zero
+    for a wrong one, and after clamping the term carries almost nothing. This
+    measures what leaving it on costs: the fitted coupling stops tracking the
+    truth. It is the evidence behind alpha defaulting to 0 in model/hlr.py.
+    """
+    concepts, prereqs, _ = load_concepts()
+    rows = []
+    for gamma_true in gammas:
+        sim = simulate(gamma_true=gamma_true, students=students, seed=seed,
+                       concepts=concepts, prereqs=prereqs)
+        train, _ = split_by_student(sim)
+        x, delta = feature_matrix(train), np.array([r.delta for r in train])
+        y = np.array([r.correct for r in train], dtype=float)
+        prereq = np.array([r.prereq_recall for r in train])
+        fitted = {alpha: fit(x, delta, y, prereq, couple=True, alpha=alpha,
+                             feature_names=FEATURES).gamma for alpha in (1.0, 0.0)}
+        rows.append({"gamma_true": gamma_true,
+                     "gamma_fitted_alpha_1": float(fitted[1.0]),
+                     "gamma_fitted_alpha_0": float(fitted[0.0]),
+                     "students": students, "seed": seed})
+    return rows
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--students", type=int, default=60)
@@ -165,12 +195,12 @@ def main() -> None:
     print(f"{len(concepts)} concepts, "
           f"{sum(len(v) for v in prereqs.values())} prerequisite edges\n")
 
-    rows = recovery(students, trials)
+    trial_rows = recovery(students, trials)
     print("1. Parameter recovery. Does the fit find the coupling it was not told about?\n")
     print(f"   {'true gamma':>11} {'fitted gamma (mean, sd)':>26} {'base MAE':>9} {'coupled MAE':>12} {'base AUC':>9} {'coupled AUC':>12}")
     recovered = []
     for gamma_true in GAMMAS:
-        subset = [r for r in rows if r["gamma_true"] == gamma_true]
+        subset = [r for r in trial_rows if r["gamma_true"] == gamma_true]
         fitted = np.array([r["gamma_fitted"] for r in subset])
         base_mae = np.mean([r["base"]["mae"] for r in subset])
         coupled_mae = np.mean([r["coupled"]["mae"] for r in subset])
@@ -200,11 +230,13 @@ def main() -> None:
         table = schedules(gamma_true, students=4 if args.quick else 8)
         schedule_results[gamma_true] = table
         print(f"\n   true gamma {gamma_true:.1f}")
-        print(f"   {'scheduler':<26}{'median reviews/day':>20}{'mean':>8}{'students held':>15}")
+        print(f"   {'scheduler':<32}{'median reviews/day':>20}{'mean':>8}{'students held':>15}")
         for row in table:
-            median = f"{row['median_reviews_per_day']:.0f}" if row["median_reviews_per_day"] else "not reached"
+            # One decimal, not none: with 8 students the median often lands on a
+            # half, and rounding it away made two schedulers look equal here.
+            median = f"{row['median_reviews_per_day']:.1f}" if row["median_reviews_per_day"] else "not reached"
             mean = f"{row['mean_reviews_per_day']:.1f}" if row["mean_reviews_per_day"] else "-"
-            print(f"   {row['scheduler']:<26}{median:>20}{mean:>8}"
+            print(f"   {row['scheduler']:<32}{median:>20}{mean:>8}"
                   f"{row['students_held']:>9}/{row['students']}")
 
     print("\n3. The same schedulers at budgets too small to hold everything.")
@@ -221,8 +253,18 @@ def main() -> None:
                 for b in budgets)
             print(f"   {name:<32}{cells}")
 
+    print("\n4. The published half-life term, on and off.")
+    print("   alpha weights the term. It is 0 by default here, and this is why.\n")
+    ablation = half_life_term(students=20 if args.quick else 40,
+                              gammas=(0.0, 0.8) if args.quick else GAMMAS)
+    print(f"   {'true gamma':>11}{'with the term':>18}{'without it':>14}")
+    for row in ablation:
+        print(f"   {row['gamma_true']:>11.1f}{row['gamma_fitted_alpha_1']:>18.3f}"
+              f"{row['gamma_fitted_alpha_0']:>14.3f}")
+
     with open(args.json, "w", encoding="utf-8") as handle:
-        json.dump({"recovery": recovered, "raw": rows, "scarcity": scarce,
+        json.dump({"recovery": recovered, "raw": trial_rows, "scarcity": scarce,
+                   "half_life_term": ablation,
                    "schedules": {str(k): v for k, v in schedule_results.items()},
                    "settings": {"students": students, "trials": trials, "gammas": GAMMAS}},
                   handle, indent=1)
