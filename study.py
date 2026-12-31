@@ -19,7 +19,13 @@ a sweep over the true coupling strength, including zero:
 4. The 30-day schedule comparison, against SM-2, Leitner and fixed intervals,
    which is the number a student actually cares about.
 
-5. The published half-life term, on and off, which is why alpha defaults to 0.
+5. The published half-life term, swept, which is why alpha defaults to 0.
+
+6. Where the attenuation comes from: the coupling term, or the half-life model
+   wrapped around it.
+
+7. What one step of coupling buys when the generated truth does not stop at one
+   step, which is the assumption the whole extension rests on.
 
 Run: python study.py [--students N] [--trials N] [--quick]
 """
@@ -31,13 +37,14 @@ import json
 import numpy as np
 
 from model.baselines import Fixed, Leitner, SM2
-from model.hlr import auc, fit, mean_absolute_error
+from model.hlr import auc, fit, fit_gamma_alone, mean_absolute_error
 from model.simulate import (
     FEATURES, feature_matrix, load_concepts, simulate, split_by_student,
 )
 from schedule.planner import HOLD, HalfLifePlanner, PrerequisiteFirstPlanner, reviews_needed, run_schedule
 
 GAMMAS = (0.0, 0.4, 0.8, 1.2)
+ALPHAS = (0.0, 0.1, 1.0, 5.0)
 
 
 def evaluate(reviews, model, use_coupling: bool) -> dict:
@@ -153,15 +160,18 @@ def scarcity(gamma_true: float, budgets=(8, 15, 25), students: int = 6, seed0: i
     return rows
 
 
-def half_life_term(students: int = 40, seed: int = 5, gammas=GAMMAS) -> list[dict]:
-    """Fit with the published half-life term on and off, at the same data.
+def half_life_term(students: int = 40, seed: int = 5, gammas=GAMMAS,
+                   alphas=ALPHAS) -> list[dict]:
+    """Fit with the published half-life term at several weights, on one dataset.
 
     Settles and Meeder fit on session recall, a proportion over several items,
     so the half-life a session implies is a real quantity. A single review is
     binary, so the implied half-life is unbounded for a correct answer and zero
     for a wrong one, and after clamping the term carries almost nothing. This
     measures what leaving it on costs: the fitted coupling stops tracking the
-    truth. It is the evidence behind alpha defaulting to 0 in model/hlr.py.
+    truth. It is the evidence behind alpha defaulting to 0 in model/hlr.py, and
+    it sweeps alpha rather than testing one value, because "0 is better than 1"
+    would leave open that something in between is better than either.
     """
     concepts, prereqs, _ = load_concepts()
     rows = []
@@ -172,12 +182,73 @@ def half_life_term(students: int = 40, seed: int = 5, gammas=GAMMAS) -> list[dic
         x, delta = feature_matrix(train), np.array([r.delta for r in train])
         y = np.array([r.correct for r in train], dtype=float)
         prereq = np.array([r.prereq_recall for r in train])
-        fitted = {alpha: fit(x, delta, y, prereq, couple=True, alpha=alpha,
-                             feature_names=FEATURES).gamma for alpha in (1.0, 0.0)}
-        rows.append({"gamma_true": gamma_true,
-                     "gamma_fitted_alpha_1": float(fitted[1.0]),
-                     "gamma_fitted_alpha_0": float(fitted[0.0]),
-                     "students": students, "seed": seed})
+        fitted = {alpha: float(fit(x, delta, y, prereq, couple=True, alpha=alpha,
+                                   feature_names=FEATURES).gamma) for alpha in alphas}
+        rows.append({"gamma_true": gamma_true, "students": students, "seed": seed,
+                     "fitted": {f"alpha_{alpha:g}": value for alpha, value in fitted.items()}})
+    return rows
+
+
+def attenuation(students: int = 40, seed: int = 5, gammas=GAMMAS) -> list[dict]:
+    """Is the attenuation the coupling term's fault, or the half-life model's?
+
+    The fit reports a coupling well below the one in the data. The prerequisite
+    recall it is handed is exact, so noise in that covariate cannot be the
+    reason. The other candidate is the half-life model: five features that
+    cannot express a half-life differing per student and per concept. Fit gamma
+    a second time with the true half-lives handed over, and whatever
+    attenuation survives belongs to the coupling term alone.
+    """
+    concepts, prereqs, _ = load_concepts()
+    rows = []
+    for gamma_true in gammas:
+        sim = simulate(gamma_true=gamma_true, students=students, seed=seed,
+                       concepts=concepts, prereqs=prereqs)
+        train, _ = split_by_student(sim)
+        x, delta = feature_matrix(train), np.array([r.delta for r in train])
+        y = np.array([r.correct for r in train], dtype=float)
+        prereq = np.array([r.prereq_recall for r in train])
+        half_lives = np.array([r.base_half_life for r in train])
+        rows.append({
+            "gamma_true": gamma_true, "students": students, "seed": seed,
+            "gamma_from_features": float(fit(x, delta, y, prereq, couple=True,
+                                             feature_names=FEATURES).gamma),
+            "gamma_with_true_half_lives": float(fit_gamma_alone(half_lives, delta, y, prereq)),
+        })
+    return rows
+
+
+def deeper_truth(students: int = 30, seed: int = 777, gammas=GAMMAS) -> list[dict]:
+    """What one step of coupling buys when the truth does not stop at one step.
+
+    The model multiplies a concept's half-life by the recall its direct
+    prerequisites would have on their own, so the effect reaches one step and
+    no further. That is an assumption, not a finding. Here the generated truth
+    is run both ways: coupling that stops at one step, which is the matched
+    case, and coupling that travels the whole way down the graph, which the
+    model cannot represent. The model is the same in both.
+    """
+    concepts, prereqs, _ = load_concepts()
+    rows = []
+    for mode in ("direct", "chain"):
+        for gamma_true in gammas:
+            sim = simulate(gamma_true=gamma_true, students=students, seed=seed,
+                           concepts=concepts, prereqs=prereqs, coupling=mode)
+            train, test = split_by_student(sim)
+            x, delta = feature_matrix(train), np.array([r.delta for r in train])
+            y = np.array([r.correct for r in train], dtype=float)
+            prereq = np.array([r.prereq_recall for r in train])
+            base = fit(x, delta, y, feature_names=FEATURES)
+            coupled = fit(x, delta, y, prereq, couple=True, feature_names=FEATURES)
+            scores = {"base": evaluate(test, base, use_coupling=False),
+                      "coupled": evaluate(test, coupled, use_coupling=True)}
+            rows.append({
+                "gamma_true": gamma_true, "truth": mode, "students": students, "seed": seed,
+                "gamma_fitted": float(coupled.gamma),
+                "base_mae": scores["base"]["mae"], "coupled_mae": scores["coupled"]["mae"],
+                "base_auc": scores["base"]["auc"], "coupled_auc": scores["coupled"]["auc"],
+                "error_cut": float(1.0 - scores["coupled"]["mae"] / scores["base"]["mae"]),
+            })
     return rows
 
 
@@ -253,20 +324,61 @@ def main() -> None:
                 for b in budgets)
             print(f"   {name:<32}{cells}")
 
-    print("\n4. The published half-life term, on and off.")
+    print("\n4. The published half-life term, at several weights.")
     print("   alpha weights the term. It is 0 by default here, and this is why.\n")
+    gammas = (0.0, 0.8) if args.quick else GAMMAS
+    alphas = (0.0, 1.0) if args.quick else ALPHAS
     ablation = half_life_term(students=20 if args.quick else 40,
-                              gammas=(0.0, 0.8) if args.quick else GAMMAS)
-    print(f"   {'true gamma':>11}{'with the term':>18}{'without it':>14}")
+                              gammas=gammas, alphas=alphas)
+    print(f"   {'true gamma':>11}" + "".join(f"{f'alpha {a:g}':>12}" for a in alphas))
     for row in ablation:
-        print(f"   {row['gamma_true']:>11.1f}{row['gamma_fitted_alpha_1']:>18.3f}"
-              f"{row['gamma_fitted_alpha_0']:>14.3f}")
+        print(f"   {row['gamma_true']:>11.1f}"
+              + "".join(f"{row['fitted'][f'alpha_{a:g}']:>12.3f}" for a in alphas))
+    print("\n   Only alpha = 0 keeps the last rows apart. Every weight above zero")
+    print("   flattens them, so the model stops telling a strong coupling from a weak one.")
+
+    print("\n5. Where the attenuation comes from.")
+    print("   The fit reports a coupling below the truth. The prerequisite recall it is")
+    print("   given is exact, so this asks whether the half-life model is the reason.\n")
+    attenuated = attenuation(students=20 if args.quick else 40, gammas=gammas)
+    print(f"   {'true gamma':>11}{'h from features':>18}{'h given':>12}")
+    for row in attenuated:
+        print(f"   {row['gamma_true']:>11.1f}{row['gamma_from_features']:>18.3f}"
+              f"{row['gamma_with_true_half_lives']:>12.3f}")
+    worst = max(attenuated, key=lambda r: r["gamma_true"])
+    print(f"\n   Hand the fit the true half-lives and a true {worst['gamma_true']:.1f} reads "
+          f"{worst['gamma_with_true_half_lives']:.2f} instead of "
+          f"{worst['gamma_from_features']:.2f}.")
+    print("   The attenuation belongs to the half-life model, not to the coupling term.")
+
+    print("\n6. What one step of coupling buys when the truth runs down the whole chain.")
+    print("   direct: the truth couples one step, which is what the model assumes.")
+    print("   chain:  the truth travels the whole graph and the model still sees one step.\n")
+    depth_rows = deeper_truth(students=15 if args.quick else 30, gammas=gammas)
+    print(f"   {'true gamma':>11}{'truth':>8}{'fitted':>9}{'base MAE':>10}"
+          f"{'coupled MAE':>13}{'error cut':>11}")
+    for row in depth_rows:
+        print(f"   {row['gamma_true']:>11.1f}{row['truth']:>8}{row['gamma_fitted']:>9.3f}"
+              f"{row['base_mae']:>10.4f}{row['coupled_mae']:>13.4f}"
+              f"{row['error_cut'] * 100:>10.1f}%")
+    pairs = {(r["truth"], r["gamma_true"]): r for r in depth_rows}
+    strong = max(g for g in gammas if g > 0) if any(g > 0 for g in gammas) else None
+    if strong is not None and ("chain", strong) in pairs and ("direct", strong) in pairs:
+        one, deep = pairs[("direct", strong)], pairs[("chain", strong)]
+        print(f"\n   At a true {strong:.1f}, one step takes {one['error_cut'] * 100:.0f}% off the error "
+              f"when the truth is one step")
+        print(f"   and {deep['error_cut'] * 100:.0f}% when the truth runs the whole chain. What it "
+              f"loses is the number:")
+        print(f"   the fitted strength reads {deep['gamma_fitted']:.2f} there, because one scalar has "
+              f"to stand in for the whole chain.")
 
     with open(args.json, "w", encoding="utf-8") as handle:
         json.dump({"recovery": recovered, "raw": trial_rows, "scarcity": scarce,
-                   "half_life_term": ablation,
+                   "half_life_term": ablation, "attenuation": attenuated,
+                   "deeper_truth": depth_rows,
                    "schedules": {str(k): v for k, v in schedule_results.items()},
-                   "settings": {"students": students, "trials": trials, "gammas": GAMMAS}},
+                   "settings": {"students": students, "trials": trials,
+                                "gammas": GAMMAS, "alphas": ALPHAS}},
                   handle, indent=1)
     print(f"\nWrote {args.json}")
 

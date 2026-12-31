@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .hlr import MAX_HALF_LIFE, MIN_HALF_LIFE, recall
+from .hlr import MAX_HALF_LIFE, MIN_HALF_LIFE, recall, recall_scalar
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 
@@ -79,6 +79,7 @@ class Review:
     wrong: int
     prereq_recall: float  # product of prerequisite recall at review time, 1.0 if none
     true_recall: float    # the probability the draw came from; never shown to a model
+    base_half_life: float = 1.0  # the true half-life before coupling; never shown to a model
 
 
 FEATURES = ("bias", "sqrt_right", "sqrt_wrong", "log_seen", "log_days_known")
@@ -98,6 +99,39 @@ def feature_matrix(reviews) -> np.ndarray:
     return np.array([features_for(r) for r in reviews], dtype=float)
 
 
+def _chain_recall(concept, day, half_life, prereqs, last_seen, introduced, gamma) -> float:
+    """The direct prerequisites' recall, with their own prerequisites counted
+    against them, and theirs against them, down to the root of the graph.
+
+    Only `simulate(coupling="chain")` uses this, and only to generate data. No
+    model ever sees the number: the point is to build a truth that reaches
+    further than the one step the fitted model assumes, and then ask how much
+    of it one step still catches.
+    """
+    known: dict[str, float] = {}
+
+    def effective(node: str) -> float:
+        if node in known:
+            return known[node]
+        when = last_seen.get(node, introduced.get(node))
+        if when is None:
+            known[node] = 1.0   # not met yet, so it drags nothing down
+            return 1.0
+        known[node] = 1.0       # stops a hand-made cycle from recurring forever
+        dragged = 1.0
+        for parent in prereqs.get(node, ()):
+            dragged *= effective(parent)
+        h = half_life[node] * max(dragged, 1e-4) ** gamma
+        known[node] = recall_scalar(max(day - when, 0.0),
+                                    min(max(h, MIN_HALF_LIFE), MAX_HALF_LIFE))
+        return known[node]
+
+    product = 1.0
+    for parent in prereqs.get(concept, ()):
+        product *= effective(parent)
+    return float(np.clip(product, 1e-4, 1.0))
+
+
 @dataclass
 class Simulation:
     reviews: list[Review]
@@ -109,10 +143,27 @@ class Simulation:
 
 def simulate(gamma_true: float = 0.8, students: int = 60, days: float = 60.0,
              reviews_per_day: float = 12.0, seed: int = 20261121,
-             concepts=None, prereqs=None) -> Simulation:
-    """Practice histories from a known decay model with a known coupling."""
+             concepts=None, prereqs=None, coupling: str = "direct") -> Simulation:
+    """Practice histories from a known decay model with a known coupling.
+
+    `coupling` chooses how far the decay travels in the *generated* truth:
+
+    "direct"  each concept is dragged down by the recall its direct
+              prerequisites would have on their own. One step, and this is
+              the form the fitted model assumes.
+    "chain"   a prerequisite's own recall is itself already dragged down by
+              its prerequisites, so the decay travels the whole way down the
+              graph. The fitted model still sees only one step, so this is
+              the mismatched case: it measures what one step buys when the
+              truth runs deeper.
+
+    `Review.prereq_recall` is the one-step, uncoupled product either way,
+    because that is the number a model could compute at review time.
+    """
     if concepts is None or prereqs is None:
         concepts, prereqs, _ = load_concepts()
+    if coupling not in ("direct", "chain"):
+        raise ValueError(f"coupling must be 'direct' or 'chain', not {coupling!r}")
     rng = np.random.default_rng(seed)
     reviews: list[Review] = []
 
@@ -160,14 +211,22 @@ def simulate(gamma_true: float = 0.8, students: int = 60, days: float = 60.0,
                     prereq_p *= float(recall(max(day - introduced[parent], 0.0), half_life[parent]))
             prereq_p = float(np.clip(prereq_p, 1e-4, 1.0))
 
-            effective = float(np.clip(base * prereq_p ** gamma_true, MIN_HALF_LIFE, MAX_HALF_LIFE))
+            if coupling == "chain" and gamma_true:
+                # The same product, but each parent's recall has already been
+                # dragged down by its own prerequisites, and so on to the root.
+                dragged = _chain_recall(concept, day, half_life, prereqs,
+                                        last_seen, introduced, gamma_true)
+            else:
+                dragged = prereq_p
+
+            effective = float(np.clip(base * dragged ** gamma_true, MIN_HALF_LIFE, MAX_HALF_LIFE))
             probability = float(recall(delta, effective))
             correct = int(rng.random() < probability)
 
             reviews.append(Review(
                 student=student, concept=concept, day=float(day), delta=float(delta),
                 correct=correct, seen=seen[concept], right=right[concept], wrong=wrong[concept],
-                prereq_recall=prereq_p, true_recall=probability,
+                prereq_recall=prereq_p, true_recall=probability, base_half_life=float(base),
             ))
 
             seen[concept] += 1
@@ -181,7 +240,8 @@ def simulate(gamma_true: float = 0.8, students: int = 60, days: float = 60.0,
 
     return Simulation(reviews=reviews, gamma_true=gamma_true, students=students,
                       concepts=list(concepts),
-                      meta={"days": days, "reviews_per_day": reviews_per_day, "seed": seed})
+                      meta={"days": days, "reviews_per_day": reviews_per_day, "seed": seed,
+                            "coupling": coupling})
 
 
 def split_by_student(simulation: Simulation, train_fraction: float = 0.7):

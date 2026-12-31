@@ -153,6 +153,32 @@ def fit(features, delta_days, observed, prereq_recall=None, *, couple=False,
                   alpha=alpha, lam=lam, iterations=int(result.nit), loss=float(result.fun))
 
 
+def fit_gamma_alone(half_lives, delta_days, observed, prereq_recall) -> float:
+    """Fit gamma with the half-lives handed over instead of predicted from features.
+
+    This exists to locate the attenuation. `fit` reports a coupling well below
+    the one in the data, and there are two candidates for the blame: the
+    prerequisite term itself, or the half-life model wrapped around it, which
+    has five features and cannot express a half-life that differs per student
+    and per concept. Give the fit the half-lives it would otherwise have to
+    guess and only gamma is left to go wrong, so whatever attenuation survives
+    belongs to the prerequisite term. study.py runs it both ways.
+    """
+    h = np.clip(np.asarray(half_lives, dtype=float), MIN_HALF_LIFE, MAX_HALF_LIFE)
+    delta = np.asarray(delta_days, dtype=float)
+    y = np.clip(np.asarray(observed, dtype=float), MIN_P, MAX_P)
+    prereq = np.clip(np.asarray(prereq_recall, dtype=float), MIN_P, 1.0)
+
+    def loss(params):
+        gamma = float(params[0])
+        coupled = np.clip(h * prereq ** gamma, MIN_HALF_LIFE, MAX_HALF_LIFE)
+        return float(np.mean((y - recall(delta, coupled)) ** 2))
+
+    result = minimize(loss, np.array([0.0]), method="L-BFGS-B", bounds=[(-3.0, 3.0)],
+                      options={"maxiter": 200})
+    return float(result.x[0])
+
+
 def mean_absolute_error(predicted, observed) -> float:
     return float(np.mean(np.abs(np.asarray(predicted) - np.asarray(observed))))
 

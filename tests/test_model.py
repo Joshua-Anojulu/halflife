@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from model.baselines import Fixed, Leitner, SM2  # noqa: E402
 from model.hlr import (  # noqa: E402
-    MAX_HALF_LIFE, MIN_HALF_LIFE, auc, fit, implied_half_life,
+    MAX_HALF_LIFE, MIN_HALF_LIFE, auc, fit, fit_gamma_alone, implied_half_life,
     mean_absolute_error, recall,
 )
 from model.simulate import (  # noqa: E402
@@ -185,6 +185,67 @@ def test_the_coupling_reaches_only_direct_prerequisites():
     assert planner.effective("c", now, stale) == pytest.approx(planner.effective("c", now, fresh))
 
 
+def test_the_half_life_model_is_what_attenuates_the_coupling():
+    """A true 0.8 reads near 0.5. This pins down whose fault that is.
+
+    The prerequisite recall handed to the fit is exact, so noise in that
+    covariate cannot explain the bias. Hand the fit the true half-lives too and
+    the estimate lands close to the truth, which puts the attenuation on the
+    five-feature half-life model and nowhere else.
+    """
+    concepts, prereqs, _ = load_concepts()
+    sim = simulate(gamma_true=0.8, students=20, seed=5, concepts=concepts, prereqs=prereqs)
+    train, _ = split_by_student(sim)
+    delta = np.array([r.delta for r in train])
+    y = np.array([r.correct for r in train], dtype=float)
+    prereq = np.array([r.prereq_recall for r in train])
+
+    from_features = fit(feature_matrix(train), delta, y, prereq, couple=True,
+                        feature_names=FEATURES).gamma
+    with_true_half_lives = fit_gamma_alone(
+        np.array([r.base_half_life for r in train]), delta, y, prereq)
+
+    assert from_features < 0.65, "the usual fit should still be attenuated"
+    assert 0.7 < with_true_half_lives < 1.0, "with the half-lives given it should track"
+
+
+def test_a_deeper_truth_is_harsher_only_where_the_graph_is_deeper():
+    """`coupling="chain"` must generate a truth the fitted model cannot express.
+
+    With no coupling there is nothing to travel, so the two modes give the same
+    data to the last bit. With coupling, concepts whose prerequisites have
+    prerequisites of their own are held clearly lower, while concepts with no
+    prerequisites at all are the control group and must not move.
+    """
+    concepts, prereqs, _ = load_concepts()
+    settings = dict(students=8, seed=11, concepts=concepts, prereqs=prereqs)
+    flat = simulate(gamma_true=0.0, **settings)
+    flat_chain = simulate(gamma_true=0.0, coupling="chain", **settings)
+    assert [r.true_recall for r in flat.reviews] == [r.true_recall for r in flat_chain.reviews], \
+        "with no coupling there is nothing to travel down the chain"
+
+    one_step = simulate(gamma_true=0.8, **settings)
+    whole_chain = simulate(gamma_true=0.8, coupling="chain", **settings)
+    assert [(r.concept, r.day) for r in one_step.reviews] == \
+           [(r.concept, r.day) for r in whole_chain.reviews], "same reviews, same order"
+
+    def mean_recall(simulation, deep):
+        chosen = [r.true_recall for r in simulation.reviews
+                  if bool(any(prereqs[p] for p in prereqs[r.concept])) == deep]
+        assert chosen
+        return float(np.mean(chosen))
+
+    assert mean_recall(whole_chain, True) < mean_recall(one_step, True) - 0.02, \
+        "a deeper truth should hold deep concepts lower"
+    assert mean_recall(whole_chain, False) == pytest.approx(mean_recall(one_step, False), abs=0.002), \
+        "concepts with no prerequisites are the control group"
+
+
+def test_an_unknown_coupling_mode_is_refused():
+    with pytest.raises(ValueError, match="coupling"):
+        simulate(gamma_true=0.8, students=1, coupling="recursive")
+
+
 # --- schedulers -------------------------------------------------------------
 
 def test_baselines_behave_as_published():
@@ -216,15 +277,23 @@ def test_the_planner_falls_back_to_the_best_chance_when_everything_has_slipped()
     assert planner.choose(10.0, ["a", "b"], {"a": 0.0, "b": 7.0}) == "b"
 
 
-def test_a_planner_with_gamma_zero_matches_the_plain_planner():
+def test_the_prerequisite_first_planner_with_gamma_zero_is_the_plain_planner():
+    """Its docstring claims gamma = 0 makes it the plain planner exactly.
+
+    That claim is what makes the scarcity table readable: the three planners
+    must agree at gamma 0 or the comparison has a confound in it, and the
+    printed rows would agree for the wrong reason.
+    """
     concepts, prereqs, _ = load_concepts()
     rng = np.random.default_rng(5)
     half_lives = {c: float(rng.lognormal(np.log(2.0), 0.4)) for c in concepts}
     plain = run_schedule(HalfLifePlanner(half_lives=dict(half_lives), prereqs=prereqs, gamma=0.0),
                          half_lives, prereqs, concepts, gamma_true=0.0, seed=1)
-    coupled = run_schedule(HalfLifePlanner(half_lives=dict(half_lives), prereqs=prereqs, gamma=0.0),
-                           half_lives, prereqs, concepts, gamma_true=0.0, seed=1)
-    assert plain["mean_recall"] == pytest.approx(coupled["mean_recall"])
+    prereq_first = run_schedule(
+        PrerequisiteFirstPlanner(half_lives=dict(half_lives), prereqs=prereqs, gamma=0.0),
+        half_lives, prereqs, concepts, gamma_true=0.0, seed=1)
+    assert plain["mean_recall"] == pytest.approx(prereq_first["mean_recall"])
+    assert plain["reviews"] == prereq_first["reviews"]
 
 
 def test_more_reviews_never_hurt():
