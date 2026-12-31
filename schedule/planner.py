@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from model.hlr import MAX_HALF_LIFE, MIN_HALF_LIFE, clamp, recall, recall_scalar
+from model.hlr import clamp, recall_scalar
 from model.simulate import topological
 
 TARGET = 0.5   # conventional retrievability target for scheduling
@@ -46,7 +46,6 @@ class PrerequisiteFirstPlanner:
     target: float = TARGET
     name: str = "Half-life, prerequisite-first"
     _dependents: dict | None = None
-    _cached_order: list | None = None
 
     def dependents(self) -> dict:
         if self._dependents is None:

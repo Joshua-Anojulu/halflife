@@ -2,30 +2,28 @@
 
 Simulating students with prerequisite coupling and then reporting that a
 coupled model beats an uncoupled one would prove nothing. So the experiment is
-a sweep over the true coupling strength, including zero:
+a sweep over the true coupling strength, including zero. It prints six
+sections, in the order the README discusses them:
 
-1. Parameter recovery. For each gamma_true, simulate fresh students, fit the
-   coupled model, and compare the fitted gamma with the one used to generate
-   the data. A model that works tracks the truth. A model that always reports
-   a positive coupling is finding what it was built to find.
+1. Parameter recovery, including the null case and held-out accuracy. For each
+   gamma_true, simulate fresh students, fit the coupled model, and compare the
+   fitted gamma with the one used to generate the data. A model that works
+   tracks the truth and reports nothing at gamma_true = 0. A model that always
+   reports a positive coupling is finding what it was built to find.
 
-2. The null case. At gamma_true = 0 the coupled model must not beat the base
-   model on held-out students. If it does, the extra parameter is fitting
-   noise, and that is reported rather than buried.
-
-3. Held-out accuracy. MAE on predicted recall and AUC for predicting a correct
-   answer, on students the model never saw.
-
-4. The 30-day schedule comparison, against SM-2, Leitner and fixed intervals,
-   which is the number a student actually cares about.
-
-5. The published half-life term, swept, which is why alpha defaults to 0.
-
-6. Where the attenuation comes from: the coupling term, or the half-life model
+2. Where the attenuation comes from: the coupling term, or the half-life model
    wrapped around it.
 
-7. What one step of coupling buys when the generated truth does not stop at one
+3. The published half-life term, swept, which is why alpha defaults to 0.
+
+4. What one step of coupling buys when the generated truth does not stop at one
    step, which is the assumption the whole extension rests on.
+
+5. The 30-day schedule comparison, against SM-2, Leitner and fixed intervals,
+   which is the number a student actually cares about.
+
+6. The same schedulers at budgets too small to hold everything, which is where
+   knowing about the coupling finally pays.
 
 Run: python study.py [--students N] [--trials N] [--quick]
 """
@@ -261,6 +259,7 @@ def main() -> None:
     args = parser.parse_args()
     students = 24 if args.quick else args.students
     trials = 2 if args.quick else args.trials
+    gammas = (0.0, 0.8) if args.quick else GAMMAS
 
     concepts, prereqs, _ = load_concepts()
     print(f"{len(concepts)} concepts, "
@@ -295,49 +294,7 @@ def main() -> None:
                else "the extension is claiming a coupling that is not there, which is a problem")
     print(f"   Reading: {verdict}.")
 
-    print(f"\n2. Reviews a day needed to hold mean recall at or above {HOLD} for 30 days.")
-    schedule_results = {}
-    for gamma_true in ((0.0, 0.8) if args.quick else GAMMAS):
-        table = schedules(gamma_true, students=4 if args.quick else 8)
-        schedule_results[gamma_true] = table
-        print(f"\n   true gamma {gamma_true:.1f}")
-        print(f"   {'scheduler':<32}{'median reviews/day':>20}{'mean':>8}{'students held':>15}")
-        for row in table:
-            # One decimal, not none: with 8 students the median often lands on a
-            # half, and rounding it away made two schedulers look equal here.
-            median = f"{row['median_reviews_per_day']:.1f}" if row["median_reviews_per_day"] else "not reached"
-            mean = f"{row['mean_reviews_per_day']:.1f}" if row["mean_reviews_per_day"] else "-"
-            print(f"   {row['scheduler']:<32}{median:>20}{mean:>8}"
-                  f"{row['students_held']:>9}/{row['students']}")
-
-    print("\n3. The same schedulers at budgets too small to hold everything.")
-    scarce = []
-    for gamma_true in ((0.0, 0.8) if args.quick else GAMMAS):
-        rows = scarcity(gamma_true, students=3 if args.quick else 6)
-        scarce.extend(rows)
-        print(f"\n   true gamma {gamma_true:.1f}: mean recall held over 30 days")
-        budgets = sorted({row["budget"] for row in rows})
-        print("   " + "scheduler".ljust(32) + "".join(f"{b:>12}/day" for b in budgets))
-        for name in dict.fromkeys(row["scheduler"] for row in rows):
-            cells = "".join(
-                f"{next(r['mean_recall'] for r in rows if r['scheduler'] == name and r['budget'] == b):>16.3f}"
-                for b in budgets)
-            print(f"   {name:<32}{cells}")
-
-    print("\n4. The published half-life term, at several weights.")
-    print("   alpha weights the term. It is 0 by default here, and this is why.\n")
-    gammas = (0.0, 0.8) if args.quick else GAMMAS
-    alphas = (0.0, 1.0) if args.quick else ALPHAS
-    ablation = half_life_term(students=20 if args.quick else 40,
-                              gammas=gammas, alphas=alphas)
-    print(f"   {'true gamma':>11}" + "".join(f"{f'alpha {a:g}':>12}" for a in alphas))
-    for row in ablation:
-        print(f"   {row['gamma_true']:>11.1f}"
-              + "".join(f"{row['fitted'][f'alpha_{a:g}']:>12.3f}" for a in alphas))
-    print("\n   Only alpha = 0 keeps the last rows apart. Every weight above zero")
-    print("   flattens them, so the model stops telling a strong coupling from a weak one.")
-
-    print("\n5. Where the attenuation comes from.")
+    print("\n2. Where the attenuation comes from.")
     print("   The fit reports a coupling below the truth. The prerequisite recall it is")
     print("   given is exact, so this asks whether the half-life model is the reason.\n")
     attenuated = attenuation(students=20 if args.quick else 40, gammas=gammas)
@@ -351,7 +308,19 @@ def main() -> None:
           f"{worst['gamma_from_features']:.2f}.")
     print("   The attenuation belongs to the half-life model, not to the coupling term.")
 
-    print("\n6. What one step of coupling buys when the truth runs down the whole chain.")
+    print("\n3. The published half-life term, at several weights.")
+    print("   alpha weights the term. It is 0 by default here, and this is why.\n")
+    alphas = (0.0, 1.0) if args.quick else ALPHAS
+    ablation = half_life_term(students=20 if args.quick else 40,
+                              gammas=gammas, alphas=alphas)
+    print(f"   {'true gamma':>11}" + "".join(f"{f'alpha {a:g}':>12}" for a in alphas))
+    for row in ablation:
+        print(f"   {row['gamma_true']:>11.1f}"
+              + "".join(f"{row['fitted'][f'alpha_{a:g}']:>12.3f}" for a in alphas))
+    print("\n   Only alpha = 0 keeps the last rows apart. Every weight above zero")
+    print("   flattens them, so the model stops telling a strong coupling from a weak one.")
+
+    print("\n4. What one step of coupling buys when the truth runs down the whole chain.")
     print("   direct: the truth couples one step, which is what the model assumes.")
     print("   chain:  the truth travels the whole graph and the model still sees one step.\n")
     depth_rows = deeper_truth(students=15 if args.quick else 30, gammas=gammas)
@@ -371,6 +340,35 @@ def main() -> None:
               f"loses is the number:")
         print(f"   the fitted strength reads {deep['gamma_fitted']:.2f} there, because one scalar has "
               f"to stand in for the whole chain.")
+
+    print(f"\n5. Reviews a day needed to hold mean recall at or above {HOLD} for 30 days.")
+    schedule_results = {}
+    for gamma_true in gammas:
+        table = schedules(gamma_true, students=4 if args.quick else 8)
+        schedule_results[gamma_true] = table
+        print(f"\n   true gamma {gamma_true:.1f}")
+        print(f"   {'scheduler':<32}{'median reviews/day':>20}{'mean':>8}{'students held':>15}")
+        for row in table:
+            # One decimal, not none: with 8 students the median often lands on a
+            # half, and rounding it away made two schedulers look equal here.
+            median = f"{row['median_reviews_per_day']:.1f}" if row["median_reviews_per_day"] else "not reached"
+            mean = f"{row['mean_reviews_per_day']:.1f}" if row["mean_reviews_per_day"] else "-"
+            print(f"   {row['scheduler']:<32}{median:>20}{mean:>8}"
+                  f"{row['students_held']:>9}/{row['students']}")
+
+    print("\n6. The same schedulers at budgets too small to hold everything.")
+    scarce = []
+    for gamma_true in gammas:
+        rows = scarcity(gamma_true, students=3 if args.quick else 6)
+        scarce.extend(rows)
+        print(f"\n   true gamma {gamma_true:.1f}: mean recall held over 30 days")
+        budgets = sorted({row["budget"] for row in rows})
+        print("   " + "scheduler".ljust(32) + "".join(f"{b:>12}/day" for b in budgets))
+        for name in dict.fromkeys(row["scheduler"] for row in rows):
+            cells = "".join(
+                f"{next(r['mean_recall'] for r in rows if r['scheduler'] == name and r['budget'] == b):>16.3f}"
+                for b in budgets)
+            print(f"   {name:<32}{cells}")
 
     with open(args.json, "w", encoding="utf-8") as handle:
         json.dump({"recovery": recovered, "raw": trial_rows, "scarcity": scarce,

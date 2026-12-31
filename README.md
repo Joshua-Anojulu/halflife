@@ -146,7 +146,7 @@ model/hlr.py                half-life regression, the coupling term, the gamma-o
 model/simulate.py           students with a known decay model, one step deep or the whole chain
 model/baselines.py          SM-2, Leitner boxes, fixed intervals
 schedule/planner.py         the policy, the 30-day run, the budget search
-study.py                    the six sections above, in order
+study.py                    every table above, printed in the order they appear here
 web/index.html              the course graph, and what neglecting one concept moves
 tests/test_model.py         24 tests, including every negative result
 tools/figure.py             draws docs/recovery.png and docs/depth.png from results.json
