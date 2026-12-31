@@ -1,0 +1,2 @@
+# Only tools/figure.py needs these. The study and the tests do not.
+matplotlib==3.11.2

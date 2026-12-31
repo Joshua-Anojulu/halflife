@@ -29,3 +29,10 @@ jobs:
 
       - name: The study, small version
         run: .venv/bin/python study.py --quick --json "${RUNNER_TEMP}/results.json"
+
+      # The README's pictures are drawn from results.json and nothing else, so
+      # this keeps the one path that could let them drift from the numbers.
+      - name: The figures, from that study's own numbers
+        run: |
+          uv pip install --python .venv/bin/python -r requirements-figures.txt
+          .venv/bin/python tools/figure.py "${RUNNER_TEMP}/results.json"
