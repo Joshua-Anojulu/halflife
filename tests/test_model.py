@@ -143,6 +143,48 @@ def test_gamma_zero_reproduces_the_base_model_exactly():
     assert np.allclose(with_prereq, without)
 
 
+def test_the_half_life_term_hides_the_coupling():
+    """Why alpha defaults to 0, pinned.
+
+    With the published half-life term switched on, a true coupling of 1.2 and
+    one of 0.8 come out at the same fitted value, so the model cannot tell them
+    apart. Switch it off and the estimate tracks the truth. This is the whole
+    reason the default departs from the published loss.
+    """
+    concepts, prereqs, _ = load_concepts()
+    fitted = {}
+    for gamma_true in (0.8, 1.2):
+        sim = simulate(gamma_true=gamma_true, students=20, seed=5,
+                       concepts=concepts, prereqs=prereqs)
+        train, _ = split_by_student(sim)
+        x, delta = feature_matrix(train), np.array([r.delta for r in train])
+        y = np.array([r.correct for r in train], dtype=float)
+        prereq = np.array([r.prereq_recall for r in train])
+        for alpha in (1.0, 0.0):
+            fitted[gamma_true, alpha] = fit(x, delta, y, prereq, couple=True,
+                                            alpha=alpha, feature_names=FEATURES).gamma
+
+    assert fitted[1.2, 0.0] - fitted[0.8, 0.0] > 0.15, "with alpha=0 the estimate should track"
+    assert abs(fitted[1.2, 1.0] - fitted[0.8, 1.0]) < 0.1, "with alpha=1 it should be blind"
+
+
+def test_the_coupling_reaches_only_direct_prerequisites():
+    """h_eff multiplies the recall of a concept's *own* prerequisites, nothing deeper.
+
+    In a chain a -> b -> c, letting a decay shortens b's effective half-life and
+    leaves c's alone, because c reads b's own recall and not b's coupled one.
+    The README says so; this is the test that keeps it true.
+    """
+    prereqs = {"a": [], "b": ["a"], "c": ["b"]}
+    planner = HalfLifePlanner(half_lives={"a": 4.0, "b": 4.0, "c": 4.0},
+                              prereqs=prereqs, gamma=0.8)
+    fresh = {"a": 9.5, "b": 9.5, "c": 9.5}
+    stale = {"a": 0.0, "b": 9.5, "c": 9.5}
+    now = 10.0
+    assert planner.effective("b", now, stale) < planner.effective("b", now, fresh) * 0.5
+    assert planner.effective("c", now, stale) == pytest.approx(planner.effective("c", now, fresh))
+
+
 # --- schedulers -------------------------------------------------------------
 
 def test_baselines_behave_as_published():
