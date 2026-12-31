@@ -5,50 +5,81 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Halflife: forgetting the chain rule costs you implicit differentiation</title>
 <style>
-:root{--ink:#17191d;--muted:#5f6571;--line:#e3e5e9;--paper:#fff;--bg:#f7f8fa}
+:root{
+  --ink:#17191d;--muted:#5f6571;--line:#e3e5e9;--paper:#fff;--bg:#f7f8fa;
+  --fresh:#15803d;--fresh-fill:#e7f6ec;--fading:#b45309;--fading-fill:#fdf3e3;
+  --gone:#b91c1c;--gone-fill:#fdeceb;
+}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font:15px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
-.wrap{max-width:1120px;margin:0 auto;padding:0 20px 56px}
-header{background:var(--paper);border-bottom:1px solid var(--line);padding:18px 0}
+.wrap{max-width:1160px;margin:0 auto;padding:0 20px 56px}
+header{background:var(--paper);border-bottom:1px solid var(--line);padding:16px 0 15px}
 h1{font-size:22px;font-weight:650;letter-spacing:-.3px}
-h1 span{display:block;font-size:14.5px;color:var(--muted);font-weight:400;letter-spacing:0}
+h1 span{display:block;font-size:14.5px;color:var(--muted);font-weight:400;letter-spacing:0;margin-top:1px}
+.tag{display:inline-block;margin-top:8px;font-size:11.5px;letter-spacing:.3px;text-transform:uppercase;
+  color:#7a4a05;background:#fdf3e3;border:1px solid #f0dcb6;border-radius:999px;padding:2px 9px;font-weight:600}
 .panel{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:15px 18px;margin-top:16px}
-label{font-size:13px;font-weight:600}
-.controls{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
-.controls>div{display:flex;gap:9px;align-items:center}
-input[type=range]{width:190px}
-select,button{font:inherit;border:1px solid #ccd1d9;border-radius:7px;background:#fff;padding:7px 10px}
+h2{font-size:15px;font-weight:600}
+label{font-size:13px;font-weight:600;color:#39404b}
+.controls{display:flex;gap:14px 22px;align-items:center;flex-wrap:wrap}
+.controls>div{display:flex;gap:9px;align-items:center;min-width:0}
+input[type=range]{width:170px;max-width:42vw;accent-color:#1d4ed8}
+select,button{font:inherit;border:1px solid #ccd1d9;border-radius:7px;background:#fff;padding:7px 10px;max-width:100%}
+select{max-width:min(320px,100%)}
 button{font-weight:550;cursor:pointer}
 button:hover{background:#f2f4f7}
 button.go{background:var(--ink);color:#fff;border-color:var(--ink)}
+button.go:hover{background:#2b3038}
 :focus-visible{outline:2px solid #1d4ed8;outline-offset:1px}
-.val{font-variant-numeric:tabular-nums;font-weight:600;min-width:34px;display:inline-block}
-svg{width:100%;height:auto;display:block;background:var(--paper);border:1px solid var(--line);border-radius:10px;margin-top:16px}
+.val{font-variant-numeric:tabular-nums;font-weight:600;min-width:30px;display:inline-block}
+.scroller{margin-top:16px;overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+svg{display:block;background:var(--paper)}
+.node text{fill:#15202b;pointer-events:none}
 .node rect{stroke-width:1.2px}
-.node text{font-size:7.6px;fill:#15202b;pointer-events:none}
-.node.selected rect{stroke:#111;stroke-width:2.4px}
-.edge{stroke:#c3c9d2;stroke-width:1px;fill:none}
-.edge.lit{stroke:#b45309;stroke-width:1.8px}
-.legend{display:flex;gap:16px;align-items:center;font-size:12.5px;color:var(--muted);margin-top:12px;flex-wrap:wrap}
-.swatch{width:13px;height:13px;border-radius:3px;display:inline-block;vertical-align:-2px;margin-right:5px;border:1px solid rgba(0,0,0,.12)}
+.node.selected rect{stroke:#111;stroke-width:2.6px}
+.node.dragged rect{stroke-dasharray:3.5 2.5;stroke-width:2px}
+.edge{stroke:#d4d8de;stroke-width:1px;fill:none}
+.edge.carrying{stroke:var(--gone);stroke-width:2.2px}
+.legend{display:flex;gap:8px 18px;align-items:center;font-size:12.5px;color:var(--muted);margin-top:12px;flex-wrap:wrap}
+.swatch{width:13px;height:13px;border-radius:3px;display:inline-block;vertical-align:-2px;margin-right:5px;border:1px solid rgba(0,0,0,.2)}
+.dash{width:13px;height:13px;border-radius:3px;display:inline-block;vertical-align:-2px;margin-right:5px;
+  border:2px dashed var(--gone);background:var(--gone-fill)}
 .readout{font-size:13.5px;margin-top:12px;color:#344054}
 .readout b{font-weight:600}
+.verdict{font-size:15px;line-height:1.55;margin-top:4px}
+.verdict strong{font-weight:650}
+.note{font-size:13px;color:var(--muted);margin-top:7px}
 table{width:100%;border-collapse:collapse;font-size:13px;margin-top:10px}
 th,td{text-align:left;padding:6px 9px;border-bottom:1px solid var(--line)}
 th{font-size:11px;letter-spacing:.4px;text-transform:uppercase;color:var(--muted)}
-td.num{font-variant-numeric:tabular-nums;text-align:right}
+td.num,th.num{font-variant-numeric:tabular-nums;text-align:right}
 footer{font-size:12.5px;color:var(--muted);margin-top:24px;line-height:1.75}
+footer a{color:#1d4ed8}
+@media (max-width:620px){
+  .wrap{padding:0 14px 40px}
+  h1{font-size:19px}
+  .controls{gap:12px 14px}
+  .controls>div{width:100%;flex-wrap:wrap}
+  .controls>div>label{flex:0 0 100%}
+  input[type=range]{flex:1 1 auto;width:auto;max-width:none}
+  select{flex:1 1 auto;width:100%;max-width:none}
+  .controls>div:last-child{flex-direction:column;align-items:stretch}
+  button{width:100%}
+}
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>Halflife<span>Forgetting the chain rule costs you implicit differentiation</span></h1></div></header>
+<header><div class="wrap">
+  <h1>Halflife<span>Forgetting the chain rule costs you implicit differentiation</span></h1>
+  <span class="tag">Simulated. No real student data</span>
+</div></header>
 <main class="wrap">
   <section class="panel">
     <div class="controls">
       <div>
-        <label for="days">Days since the selected concept was practised</label>
-        <input type="range" id="days" min="0" max="42" value="0" step="1" />
-        <span class="val" id="days-out">0</span>
+        <label for="days">Days since <span id="days-who">the chain rule</span> was practised</label>
+        <input type="range" id="days" min="0" max="42" value="21" step="1" />
+        <span class="val" id="days-out">21</span>
       </div>
       <div>
         <label for="gamma">Coupling strength &gamma;</label>
@@ -59,118 +90,251 @@ footer{font-size:12.5px;color:var(--muted);margin-top:24px;line-height:1.75}
         <label for="pick">Concept</label>
         <select id="pick"></select>
       </div>
-      <button id="chain" class="go" type="button">Neglect the chain rule for 3 weeks</button>
+      <div>
+        <button id="chain" class="go" type="button">Neglect the chain rule for 3 weeks</button>
+        <button id="deep" type="button">Neglect partial derivatives</button>
+        <button id="reset" type="button">Practise everything again</button>
+      </div>
     </div>
-    <p class="readout" id="readout"></p>
-    <div class="legend">
-      <span><span class="swatch" style="background:#15803d"></span>recall above 0.8</span>
-      <span><span class="swatch" style="background:#eab308"></span>0.5 to 0.8</span>
-      <span><span class="swatch" style="background:#dc2626"></span>below 0.5, due for review</span>
-      <span><span class="swatch" style="background:#fff;border-color:#111"></span>the concept you selected</span>
-      <span>Arrows run from a prerequisite to what depends on it.</span>
-    </div>
+    <p class="verdict" id="verdict"></p>
+    <p class="note" id="readout"></p>
   </section>
 
-  <svg id="dag" role="img" aria-labelledby="dag-title"><title id="dag-title">Prerequisite graph coloured by predicted recall</title></svg>
+  <div class="scroller" id="scroller">
+    <svg id="dag" role="img" aria-labelledby="dag-title"><title id="dag-title">Prerequisite graph coloured by predicted recall</title></svg>
+  </div>
+  <div class="legend">
+    <span><span class="swatch" style="background:var(--fresh-fill);border-color:var(--fresh)"></span>recall above 0.8</span>
+    <span><span class="swatch" style="background:var(--fading-fill);border-color:var(--fading)"></span>0.5 to 0.8</span>
+    <span><span class="swatch" style="background:var(--gone-fill);border-color:var(--gone)"></span>below 0.5, due for review</span>
+    <span><span class="dash"></span>dragged down by a prerequisite</span>
+    <span>Arrows run from a prerequisite to what depends on it.</span>
+    <span id="view-note"></span>
+    <button id="scope" type="button" hidden>Show the whole course</button>
+  </div>
 
   <section class="panel">
-    <h2 style="font-size:15px;font-weight:600">Concepts that fell without being touched</h2>
-    <p class="readout" id="fallen">Nothing has decayed yet.</p>
-    <table id="table"><thead><tr><th>Concept</th><th class="num">Own recall</th><th class="num">With prerequisites</th><th class="num">Drop</th></tr></thead><tbody></tbody></table>
+    <h2>What moved, and what did not</h2>
+    <p class="readout" id="fallen"></p>
+    <table id="table"><thead><tr><th>Concept</th><th class="num">Recall before</th><th class="num">Recall now</th><th class="num">Drop</th></tr></thead><tbody></tbody></table>
   </section>
 
   <footer>
     Recall is 2<sup>-&Delta;/h</sup>. A concept's effective half-life is its own half-life multiplied by
-    the recall of each prerequisite raised to &gamma;, so &gamma; = 0 makes every concept independent,
-    which is what every spaced repetition system assumes. Half-lives here are illustrative, not fitted:
-    the fitted numbers are in the study, and the README explains what they do and do not support.
+    the recall of each <em>direct</em> prerequisite raised to &gamma;, so &gamma; = 0 makes every concept
+    independent, which is what every spaced repetition system assumes. Because a prerequisite's recall
+    here is its own, uncoupled one, the effect reaches exactly one step down the graph and no further.
+    Half-lives on this page are illustrative, set from a concept's depth so there is something to show;
+    they are not fitted. The fitted numbers, and what they do and do not support, are in the study.
   </footer>
 </main>
 
 <script>
 const $ = s => document.querySelector(s);
-let concepts = [], prereqs = {}, names = {}, order = [], halfLives = {}, lastSeen = {}, selected = null;
+let prereqs = {}, names = {}, order = [], children = {}, halfLives = {}, stale = {},
+    selected = null, wholeCourse = false, moved = new Set(), touched = new Set();
 
+// Every concept you have not touched was last practised BASE days ago. Keeping
+// one shared baseline is what lets the page say what *your* change did: it
+// compares the board against the same board with your neglected concepts put
+// back to BASE, so the background decay cancels out.
+const BASE = 1;
+const NARROW = 760;
 const recall = (delta, h) => Math.pow(2, -delta / Math.max(h, 0.01));
+const ownRecall = (id, days = stale) => recall(days[id] ?? BASE, halfLives[id]);
 
-function effective(id, gamma) {
+function effective(id, gamma, days = stale) {
   let base = halfLives[id];
   if (gamma > 0) {
     let coupling = 1;
-    for (const parent of prereqs[id] || []) coupling *= ownRecall(parent);
+    for (const parent of prereqs[id] || []) coupling *= ownRecall(parent, days);
     base *= Math.pow(Math.max(coupling, 1e-4), gamma);
   }
   return base;
 }
-const ownRecall = id => recall(lastSeen[id] || 0, halfLives[id]);
-const fullRecall = (id, gamma) => recall(lastSeen[id] || 0, effective(id, gamma));
-const colour = p => p >= 0.8 ? '#15803d' : p >= 0.5 ? '#eab308' : '#dc2626';
-const tint = p => p >= 0.8 ? '#dcfce7' : p >= 0.5 ? '#fef9c3' : '#fee2e2';
+const fullRecall = (id, gamma, days = stale) =>
+  recall(days[id] ?? BASE, effective(id, gamma, days));
+const band = p => p >= 0.8 ? 'fresh' : p >= 0.5 ? 'fading' : 'gone';
+const stroke = p => `var(--${band(p)})`;
+const fill = p => `var(--${band(p)}-fill)`;
+const narrow = () => window.innerWidth < NARROW;
 
-function layout() {
+// Two short lines beat one truncated one: "Chain rule for several variables" has
+// to stay readable inside a box 118 px wide.
+function wrap(text, perLine) {
+  const words = text.split(' ');
+  const lines = [''];
+  for (const word of words) {
+    const line = lines[lines.length - 1];
+    if (!line) lines[lines.length - 1] = word;
+    else if ((line + ' ' + word).length <= perLine) lines[lines.length - 1] = line + ' ' + word;
+    else lines.push(word);
+  }
+  if (lines.length > 2) {
+    const rest = lines.slice(1).join(' ');
+    lines.length = 2;
+    lines[1] = rest.length > perLine ? rest.slice(0, perLine - 1) + '\u2026' : rest;
+  }
+  return lines;
+}
+
+/** The whole course, one row per depth. */
+function wideLayout() {
   const depth = {};
   for (const id of order) depth[id] = Math.max(0, ...(prereqs[id] || []).map(p => depth[p] + 1));
   const rows = {};
   for (const id of order) (rows[depth[id]] ||= []).push(id);
-  const positions = {};
-  const width = 1120, rowHeight = 62;
+  const positions = {}, width = 1120, rowHeight = 70;
   Object.entries(rows).forEach(([level, ids]) => {
     const step = width / (ids.length + 1);
-    ids.forEach((id, i) => { positions[id] = { x: step * (i + 1), y: 34 + Number(level) * rowHeight }; });
+    ids.forEach((id, i) => { positions[id] = { x: step * (i + 1), y: 40 + Number(level) * rowHeight }; });
   });
-  return { positions, height: 34 + (Object.keys(rows).length) * rowHeight + 20 };
+  return { positions, width, height: 40 + Object.keys(rows).length * rowHeight + 24,
+           box: [118, 30], font: 9.2, ids: order };
+}
+
+/** Just the selected concept, what it rests on, and what rests on it.
+ *
+ * The whole course is unreadable on a phone, so a narrow screen gets the one
+ * neighbourhood that the page is talking about. A band wider than the screen
+ * wraps onto further rows rather than squeezing the boxes into each other.
+ */
+function closeLayout(width) {
+  const parents = prereqs[selected] || [];
+  const kids = children[selected] || [];
+  const bw = Math.min(200, Math.max(132, width / 2.3)), bh = 46;
+  const perRow = Math.max(1, Math.floor(width / (bw + 14)));
+  const positions = {};
+  let y = 30 + bh / 2;
+  const place = ids => {
+    for (let i = 0; i < ids.length; i += perRow) {
+      const slice = ids.slice(i, i + perRow);
+      slice.forEach((id, j) => { positions[id] = { x: width * (j + 0.5) / slice.length, y }; });
+      y += bh + 36;
+    }
+    if (ids.length) y += 18;
+  };
+  place(parents);
+  place([selected]);
+  place(kids);
+  return { positions, width, height: y - 36, box: [bw, bh], font: 12.5,
+           ids: [...parents, selected, ...kids] };
+}
+
+/** Which concepts moved because of what you did, and which did not.
+ *
+ * The reference is the same board with every concept you neglected put back to
+ * the baseline. Anything that differs from it moved because of your change and
+ * nothing else, so the count is an answer to "what did that cost me" rather
+ * than a census of the whole board.
+ */
+function effectOfYourChange(gamma) {
+  touched = new Set(order.filter(id => (stale[id] ?? BASE) > BASE));
+  const reference = {};
+  for (const id of order) reference[id] = BASE;
+  const rows = [];
+  moved = new Set();
+  for (const id of order) {
+    if (touched.has(id)) continue;
+    const before = fullRecall(id, gamma, reference);
+    const now = fullRecall(id, gamma);
+    if (before - now > 0.005) { moved.add(id); rows.push({ id, before, now }); }
+  }
+  rows.sort((a, b) => (b.before - b.now) - (a.before - a.now));
+  const deeper = new Set();
+  const walk = id => (children[id] || []).forEach(kid => {
+    if (!deeper.has(kid)) { deeper.add(kid); walk(kid); }
+  });
+  touched.forEach(walk);
+  touched.forEach(id => deeper.delete(id));
+  moved.forEach(id => deeper.delete(id));
+  return { rows, deeper };
 }
 
 function draw() {
   const gamma = Number($('#gamma').value);
-  const { positions, height } = layout();
+  const effect = effectOfYourChange(gamma);
+  const close = narrow() && !wholeCourse;
+  const plan = close ? closeLayout(Math.max(300, Math.min(window.innerWidth - 32, 560))) : wideLayout();
+  const { positions, width, height, box, font, ids } = plan;
+  const [bw, bh] = box;
+  // How many characters fit on a line of this box, at this font size.
+  const perLine = Math.max(10, Math.floor((bw - 10) / (font * 0.55)));
   const svg = $('#dag');
-  svg.setAttribute('viewBox', `0 0 1120 ${height}`);
+  // Full width of its box everywhere, except the whole course on a phone,
+  // which is pinned to its natural width so the scroller can scroll it.
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.style.width = close || !narrow() ? '100%' : width + 'px';
+  svg.style.height = 'auto';
+
+  const inView = new Set(ids);
   const edges = [], nodes = [];
-  for (const id of order) {
+  for (const id of ids) {
     for (const parent of prereqs[id] || []) {
+      if (!inView.has(parent)) continue;
       const a = positions[parent], b = positions[id];
-      const lit = gamma > 0 && ownRecall(parent) < 0.8 && fullRecall(id, gamma) < 0.8;
-      edges.push(`<path class="edge ${lit ? 'lit' : ''}" d="M${a.x} ${a.y + 11} C ${a.x} ${a.y + 34}, ${b.x} ${b.y - 34}, ${b.x} ${b.y - 11}"/>`);
+      // Lit only where the damage is actually travelling: out of a concept you
+      // neglected, into one that moved because of it.
+      const carrying = touched.has(parent) && moved.has(id);
+      edges.push(`<path class="edge ${carrying ? 'carrying' : ''}" d="M${a.x} ${a.y + bh / 2} C ${a.x} ${a.y + bh / 2 + 26}, ${b.x} ${b.y - bh / 2 - 26}, ${b.x} ${b.y - bh / 2}"/>`);
     }
   }
-  for (const id of order) {
+  for (const id of ids) {
     const { x, y } = positions[id];
     const p = fullRecall(id, gamma);
-    const label = names[id].length > 24 ? names[id].slice(0, 23) + '…' : names[id];
-    nodes.push(`<g class="node ${id === selected ? 'selected' : ''}" data-id="${id}" tabindex="0" role="button" aria-label="${names[id]}, recall ${p.toFixed(2)}">
-      <rect x="${x - 54}" y="${y - 11}" width="108" height="22" rx="5" fill="${tint(p)}" stroke="${colour(p)}"/>
-      <text x="${x}" y="${y + 3}" text-anchor="middle">${label}</text></g>`);
+    const lines = wrap(names[id], perLine);
+    const dy = lines.length === 1 ? font * 0.36 : -font * 0.18;
+    const text = lines.map((line, i) =>
+      `<tspan x="${x}" y="${y + dy + i * font * 1.18}">${line}</tspan>`).join('');
+    nodes.push(`<g class="node ${id === selected ? 'selected' : ''} ${moved.has(id) ? 'dragged' : ''}" data-id="${id}" tabindex="0" role="button" aria-label="${names[id]}, predicted recall ${p.toFixed(2)}${moved.has(id) ? ', dragged down by a prerequisite you neglected' : ''}">
+      <title>${names[id]}: predicted recall ${p.toFixed(2)}</title>
+      <rect x="${x - bw / 2}" y="${y - bh / 2}" width="${bw}" height="${bh}" rx="6" fill="${fill(p)}" stroke="${stroke(p)}"/>
+      <text text-anchor="middle" font-size="${font}">${text}</text></g>`);
   }
-  svg.innerHTML = `<title id="dag-title">Prerequisite graph coloured by predicted recall</title>` + edges.join('') + nodes.join('');
+  svg.innerHTML = `<title id="dag-title">Prerequisite graph coloured by predicted recall</title>`
+    + edges.join('') + nodes.join('');
   svg.querySelectorAll('.node').forEach(n => {
     n.onclick = () => { selected = n.dataset.id; $('#pick').value = selected; sync(); };
     n.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); n.onclick(); } };
   });
-  report(gamma);
+  $('#scope').hidden = !narrow();
+  $('#scope').textContent = wholeCourse ? 'Show just this concept' : 'Show the whole course';
+  $('#view-note').textContent = close
+    ? `Showing ${names[selected].charAt(0).toLowerCase() + names[selected].slice(1)} and what touches it.`
+    : narrow() ? 'The whole course. Drag sideways to see it all.' : '';
+  report(gamma, effect);
 }
 
-function report(gamma) {
-  const fallen = order
-    .map(id => ({ id, own: ownRecall(id), full: fullRecall(id, gamma) }))
-    .filter(row => row.own - row.full > 0.05)
-    .sort((a, b) => (b.own - b.full) - (a.own - a.full));
-  const body = $('#table tbody');
-  body.innerHTML = fallen.slice(0, 10).map(row =>
-    `<tr><td>${names[row.id]}</td><td class="num">${row.own.toFixed(2)}</td><td class="num">${row.full.toFixed(2)}</td><td class="num">${(row.own - row.full).toFixed(2)}</td></tr>`).join('');
-  $('#fallen').textContent = fallen.length
-    ? `${fallen.length} concepts predict lower recall than their own history implies, because a prerequisite has decayed. None of them were practised any less than before.`
-    : gamma === 0
-      ? 'Coupling is off, so every concept is independent. That is what every spaced repetition system assumes.'
-      : 'No concept is being dragged down: every prerequisite is still fresh.';
-  if (!selected || !halfLives[selected]) { $('#readout').textContent = 'Loading the concept graph.'; return; }
-  const p = fullRecall(selected, gamma);
-  $('#readout').innerHTML = selected
-    ? `<b>${names[selected]}</b>: predicted recall ${p.toFixed(2)} after ${(lastSeen[selected] || 0).toFixed(0)} days. Own half-life ${halfLives[selected].toFixed(1)} days, effective ${effective(selected, gamma).toFixed(1)} days.`
-    : 'Select a concept.';
+function report(gamma, { rows, deeper }) {
+  $('#table tbody').innerHTML = rows.slice(0, 12).map(row =>
+    `<tr><td>${names[row.id]}</td><td class="num">${row.before.toFixed(2)}</td><td class="num">${row.now.toFixed(2)}</td><td class="num">${(row.before - row.now).toFixed(2)}</td></tr>`).join('');
+
+  const names_of = set => [...set].map(id => names[id].charAt(0).toLowerCase() + names[id].slice(1)).join(', ');
+  const neglected = names_of(touched) || 'nothing';
+  if (!touched.size) {
+    $('#verdict').innerHTML = 'Everything was practised one day ago. Neglect a concept, with the button or the slider, and see what it costs the concepts that rest on it.';
+  } else if (gamma === 0) {
+    $('#verdict').innerHTML = `<strong>Coupling is off, so nothing else moved.</strong> Neglecting ${neglected} costs you only ${touched.size === 1 ? 'that concept' : 'those concepts'}. That is what every spaced repetition system assumes.`;
+  } else if (!rows.length) {
+    $('#verdict').innerHTML = `Neglecting ${neglected} moved nothing else: nothing in this course rests on it.`;
+  } else {
+    const tail = deeper.size
+      ? `<strong>${deeper.size} further down the same chains did not move at all</strong>: the coupling reaches one step and stops there.`
+      : 'Nothing sits below them, so nothing deeper could move here. Neglect partial derivatives to see where the coupling stops.';
+    $('#verdict').innerHTML = `Neglecting ${neglected} dragged <strong>${rows.length} other concept${rows.length === 1 ? '' : 's'}</strong> down, none of which ${rows.length === 1 ? 'was' : 'were'} practised any less than before. ${tail}`;
+  }
+  if (!selected || !halfLives[selected]) { $('#readout').textContent = ''; return; }
+  const p = fullRecall(selected, gamma), days = stale[selected] ?? BASE;
+  $('#readout').innerHTML = `<b>${names[selected]}</b>: predicted recall ${p.toFixed(2)} after ${days.toFixed(0)} day${days === 1 ? '' : 's'}. Own half-life ${halfLives[selected].toFixed(1)} days, effective ${effective(selected, gamma).toFixed(1)} days. Every concept you have not moved sits at one day.`;
 }
 
-function sync() { if (!selected) return; $('#days').value = Math.round(lastSeen[selected] || 0); $('#days-out').textContent = $('#days').value; draw(); }
+function sync() {
+  if (!selected) return;
+  $('#days').value = Math.round(stale[selected] ?? BASE);
+  $('#days-out').textContent = $('#days').value;
+  $('#days-who').textContent = names[selected].toLowerCase();
+  draw();
+}
 
 // index.html sits in web/, so the data lives one level up. Fall back to a
 // same-directory copy for anyone who serves the page on its own.
@@ -183,24 +347,33 @@ const loadConcepts = async () => {
 
 loadConcepts().then(payload => {
   payload.concepts.forEach(c => { prereqs[c.id] = c.prereqs; names[c.id] = c.name; });
-  concepts = payload.concepts.map(c => c.id);
   const seen = new Set();
   const visit = id => { if (seen.has(id)) return; seen.add(id); (prereqs[id] || []).forEach(visit); order.push(id); };
-  concepts.forEach(visit);
+  payload.concepts.map(c => c.id).forEach(visit);
+  for (const id of order) for (const parent of prereqs[id] || []) (children[parent] ||= []).push(id);
   // Illustrative half-lives: deeper material is newer and so less settled.
   const depth = {};
   for (const id of order) depth[id] = Math.max(0, ...(prereqs[id] || []).map(p => depth[p] + 1));
-  for (const id of order) { halfLives[id] = 9 - Math.min(depth[id], 6) * 0.9; lastSeen[id] = 3; }
+  // Everything was practised a day ago except the chain rule, so whatever moves
+  // on the page moved because of the chain rule and nothing else.
+  for (const id of order) { halfLives[id] = 9 - Math.min(depth[id], 6) * 0.9; stale[id] = BASE; }
+  stale['chain-rule'] = 21;
   selected = 'chain-rule';
   $('#pick').innerHTML = order.map(id => `<option value="${id}">${names[id]}</option>`).join('');
   $('#pick').value = selected;
   sync();
 });
 
-$('#days').oninput = e => { $('#days-out').textContent = e.target.value; if (selected) lastSeen[selected] = Number(e.target.value); draw(); };
+$('#days').oninput = e => { $('#days-out').textContent = e.target.value; if (selected) stale[selected] = Number(e.target.value); draw(); };
 $('#gamma').oninput = e => { $('#gamma-out').textContent = Number(e.target.value).toFixed(1); draw(); };
 $('#pick').onchange = e => { selected = e.target.value; sync(); };
-$('#chain').onclick = () => { selected = 'chain-rule'; $('#pick').value = selected; lastSeen['chain-rule'] = 21; sync(); };
+const neglect = id => { for (const other of order) stale[other] = BASE; selected = id; $('#pick').value = id; stale[id] = 21; sync(); };
+$('#chain').onclick = () => neglect('chain-rule');
+$('#deep').onclick = () => neglect('partial-derivatives');
+$('#reset').onclick = () => { for (const id of order) stale[id] = BASE; sync(); };
+$('#scope').onclick = () => { wholeCourse = !wholeCourse; draw(); };
+let resizing;
+window.onresize = () => { clearTimeout(resizing); resizing = setTimeout(draw, 120); };
 </script>
 </body>
 </html>
