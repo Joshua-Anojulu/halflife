@@ -36,3 +36,14 @@ jobs:
         run: |
           uv pip install --python .venv/bin/python -r requirements-figures.txt
           .venv/bin/python tools/figure.py "${RUNNER_TEMP}/results.json"
+
+      # Fails on any advisory against the pinned dependencies. The waivers below are
+      # advisories with no published fix whose code path this repository never reaches;
+      # drop each one as soon as a fix ships, and never add a waiver for something
+      # reachable here.
+      # pillow CVE-2026-137940 needs ImageMath on crafted image data. tools/figure.py
+      # only writes charts from results.json and opens no image.
+      - name: Known vulnerabilities in the pinned dependencies
+        run: >
+          uvx pip-audit -r requirements.txt -r requirements-figures.txt
+          --ignore-vuln CVE-2026-137940
