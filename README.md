@@ -13,7 +13,7 @@ Everything here is simulated. No real student has used it. The whole study rerun
 ```bash
 pip install -r requirements.txt
 pytest -q                 # 24 tests, about 15 seconds
-python study.py           # the whole study, about two minutes, prints every table below
+python study.py           # the whole study, about four minutes on two cores, prints every table below
 python study.py --quick   # a smaller version, about thirty seconds
 python -m http.server 8000   # then open http://localhost:8000/web/index.html
 ```
